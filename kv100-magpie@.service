@@ -1,0 +1,33 @@
+[Unit]
+Description=Private Magpie MCP for dedicated identity %i
+After=kv100.service
+Requires=kv100.service
+
+[Service]
+User=%i
+RuntimeDirectory=kv100-magpie-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -IB /opt/kv100/private_hub.py serve
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/var/lib/magpie /var/lib/kv100 /etc/kv100
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=512M
+TasksMax=96
+KillMode=control-group
+TimeoutStopSec=5
+StandardOutput=null
+StandardError=null

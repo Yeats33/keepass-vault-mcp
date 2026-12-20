@@ -1,0 +1,41 @@
+[Unit]
+Description=Locked KDBX snapshot session (%i)
+ConditionPathIsSocket=/run/kv100-input-%i/channel
+
+[Service]
+Type=notify
+User=kv100-%i
+Group=kv100-%i-ipc
+SupplementaryGroups=kv100-%i
+UMask=0077
+StateDirectory=kv100-pending-%i
+StateDirectoryMode=0700
+RuntimeDirectory=kv100-bound-%i
+RuntimeDirectoryMode=0750
+LoadCredential=material:/run/kv100-input-%i/channel
+LoadCredential=snapshot:/var/lib/kv100-%i/source.kdbx
+ExecStart=/opt/kv100/venv/bin/python -IB /opt/kv100-stage/session.py %i
+TimeoutStartSec=90
+RuntimeMaxSec=15min
+Restart=no
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+InaccessiblePaths=/var/lib/magpie /etc/kv100 /var/lib/kv100 /var/lib/kv100-stage /var/lib/kv100-trial /var/backups
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LimitCORE=0
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=48
+StandardOutput=null
+StandardError=null

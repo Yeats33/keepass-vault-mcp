@@ -1,0 +1,37 @@
+[Unit]
+Description=Isolated KDBX vault MCP
+After=local-fs.target
+
+[Service]
+User=kv100
+Group=kv100-ipc
+SupplementaryGroups=kv100
+RuntimeDirectory=kv100
+RuntimeDirectoryMode=0750
+UMask=0077
+ExecStart=/opt/kv100/venv/bin/python -IB /opt/kv100/vault.py
+Restart=on-failure
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kv100
+ProtectHome=yes
+InaccessiblePaths=/var/lib/magpie
+PrivateDevices=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+LimitCORE=0
+MemoryMax=512M
+TasksMax=64
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

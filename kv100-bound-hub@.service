@@ -1,0 +1,36 @@
+[Unit]
+Description=Local-only Magpie for a locked snapshot session (%i)
+After=kv100-bound@%i.service
+PartOf=kv100-bound@%i.service
+ConditionPathIsSocket=/run/kv100-bound-%i/service
+Requisite=kv100-bound@%i.service
+
+[Service]
+User=kv100-%i-client
+RuntimeDirectory=kv100-magpie-kv100-%i-client
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -IB /opt/kv100-stage/private_hub.py serve
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/var/lib/magpie /etc/kv100 /var/lib/kv100 /etc/kv100-stage /etc/kv100-trial /var/lib/kv100-stage /var/lib/kv100-trial /var/backups
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LimitCORE=0
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=96
+KillMode=control-group
+TimeoutStopSec=5
+StandardOutput=null
+StandardError=null

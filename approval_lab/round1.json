@@ -1,0 +1,28 @@
+{
+  "checks": 72,
+  "credential_uses": 2,
+  "custom_tasks": 0,
+  "passed": {
+    "burn_on_failure": 2,
+    "bypass_negative": 10,
+    "field_tampering": 17,
+    "libgcrypt_cross_check": 2,
+    "lock_timeout": 1,
+    "mcp_catalog": 1,
+    "no_unapproved_proof": 1,
+    "personal_sign_digest_vectors": 2,
+    "policy_negative": 6,
+    "proof_and_replay": 2,
+    "proof_counter": 1,
+    "proof_race": 4,
+    "proof_restart": 2,
+    "protocol_and_caller": 4,
+    "restart_before_fresh_approval": 1,
+    "revoked_after_reservation": 4,
+    "signature_negative": 5,
+    "signed_negative": 7
+  },
+  "result": "PASS",
+  "round": 1,
+  "simulated_transfers": 0
+}

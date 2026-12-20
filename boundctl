@@ -1,0 +1,182 @@
+#!/usr/bin/python3 -IB
+import ctypes
+import fcntl
+import grp
+import hashlib
+import json
+import os
+import pwd
+import re
+import resource
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+from pathlib import Path
+
+MANAGE = {"rotate", "delete", "rename", "clear_notes", "reset_username", "disable_autotype",
+          "remove_additions"}
+
+
+def require(value):
+    if not value:
+        raise ValueError()
+
+
+def hidden(prompt):
+    require(os.isatty(0) and os.isatty(1) and os.isatty(2))
+    with open("/dev/tty", "r+b", buffering=0) as tty:
+        require(os.tcgetpgrp(tty.fileno()) == os.getpgrp())
+        original = termios.tcgetattr(tty)
+        settings = termios.tcgetattr(tty)
+        settings[3] &= ~(termios.ECHO | termios.ECHONL)
+        settings[3] |= termios.ICANON
+        try:
+            termios.tcsetattr(tty, termios.TCSAFLUSH, settings)
+            tty.write(prompt.encode())
+            value = tty.readline(4096)
+            require(value.endswith(b"\n") and len(value) < 4095)
+            return value[:-1]
+        finally:
+            termios.tcsetattr(tty, termios.TCSAFLUSH, original)
+            tty.write(b"\n")
+
+
+def protected(path, limit):
+    require(path.is_absolute() and path.resolve(strict=True) == path)
+    for parent in path.parents:
+        info = parent.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022)
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == 0
+                and stat.S_IMODE(info.st_mode) in (0o400, 0o600))
+        require(0 < info.st_size <= limit)
+        data = stream.read(limit + 1)
+        require(len(data) == info.st_size)
+        return data
+
+
+def start(instance, unit):
+    require(ctypes.CDLL(None).mlockall(3) == 0)
+    password = hidden("Password (hidden): ")
+    keypath = hidden("Optional root-only key file, absolute path (hidden, Enter to skip): ")
+    key = protected(Path(keypath.decode()), 256 * 1024) if keypath else b""
+    require(password or key)
+    material = struct.pack("!I", len(password)) + password + key
+    directory = Path("/run/kv100-input-" + instance)
+    directory.mkdir(mode=0o700)
+    path = directory / "channel"
+    try:
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(path))
+            server.listen(1)
+            server.settimeout(12)
+            with subprocess.Popen(["/usr/bin/systemctl", "start", unit], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+                channel, _ = server.accept()
+                with channel:
+                    _, uid, _ = struct.unpack("3i", channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                    require(uid == 0)
+                    channel.settimeout(5)
+                    channel.sendall(material)
+                    channel.shutdown(socket.SHUT_WR)
+                require(process.wait(timeout=100) == 0)
+    finally:
+        path.unlink(missing_ok=True)
+        directory.rmdir()
+    print("Authenticated. Session expires in 15 minutes. Access follows separate policy.")
+
+
+def write(path, data, group):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.flush()
+            os.fchown(stream.fileno(), 0, group)
+            os.fchmod(stream.fileno(), 0o640)
+            os.fsync(stream.fileno())
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def run(instance, action, *details):
+    require(os.getuid() == 0 and instance in ("stage", "trial"))
+    name = "kv100-" + instance
+    unit = "kv100-bound@" + instance + ".service"
+    config = Path("/etc") / name
+    source = Path("/var/lib") / name
+    policy_path = config / "policy.json"
+    pin = config / "pinned"
+    group = grp.getgrnam(name).gr_gid
+    user = name + "-client"
+    uid = pwd.getpwnam(user).pw_uid
+    if action == "lock":
+        subprocess.run(["/usr/bin/systemctl", "stop", unit], check=True, capture_output=True)
+        print("Locked")
+        return
+    if action == "prepare":
+        require(not policy_path.exists() and not pin.exists())
+        record = json.loads(protected(source / "binding.json", 65536))
+        digest = hashlib.sha256(protected(source / "source.kdbx", 768 * 1024)).hexdigest()
+        require(digest == record["Digest"])
+        write(pin, digest.encode(), group)
+        write(policy_path, json.dumps({"agents": {}, "digest": digest}).encode(), group)
+        print("Pinned encrypted snapshot. No bindings.")
+        return
+    policy = json.loads(policy_path.read_bytes())
+    digest = pin.read_text()
+    require(digest == policy["digest"])
+    if action == "unlock":
+        require(hashlib.sha256(protected(source / "source.kdbx", 768 * 1024)).hexdigest() == digest)
+        state = subprocess.check_output(["/usr/bin/systemctl", "show", unit, "-p", "ActiveState", "--value"])
+        require(state.strip() in (b"inactive", b"failed"))
+        start(instance, unit)
+        return
+    policy.pop("grant", None)
+    if action in ("bind", "bind-read"):
+        scope = hidden("Owner-approved group UUID (32 lowercase hex, hidden): ").decode()
+        require(re.fullmatch("[0-9a-f]{32}", scope))
+        policy["agents"] = {str(uid): {"user": user, "group": scope, "role": "append" if action == "bind" else "read"}}
+    elif action == "unbind":
+        policy["agents"] = {}
+    elif action == "grant":
+        require(len(details) == 2)
+        operation, entry = details
+        require(operation in MANAGE and re.fullmatch("[0-9a-f]{32}", entry))
+        require(hidden(f"Allow {operation} on entry {entry} for 60 seconds? Type ALLOW: ") == b"ALLOW")
+        session = subprocess.check_output(["/usr/bin/systemctl", "show", unit, "-p", "InvocationID", "--value"]).decode().strip()
+        require(re.fullmatch("[0-9a-f]{32}", session))
+        policy["grant"] = {"session": session, "uid": uid, "group": policy["agents"][str(uid)]["group"],
+                           "digest": digest, "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                           "until": time.clock_gettime(time.CLOCK_BOOTTIME) + 60,
+                           "operation": operation, "entry": entry}
+    else:
+        require(action == "revoke")
+    write(policy_path, json.dumps(policy).encode(), group)
+    print("Policy updated")
+
+
+if __name__ == "__main__":
+    try:
+        os.umask(0o077)
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        require(ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0)
+        arguments = sys.argv[1:]
+        instance = "stage"
+        if arguments[:1] == ["trial"]:
+            instance, arguments = "trial", arguments[1:]
+        require(arguments)
+        action, details = arguments[0], tuple(arguments[1:])
+        require(not details or action == "grant")
+        with open("/run/kv100-controller.lock", "a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run(instance, action, *details)
+    except BaseException:
+        sys.exit("Operation refused or authentication failed. No credentials printed.")

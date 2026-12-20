@@ -1,0 +1,38 @@
+{
+  "name": "keepass-vault-mcp-approval",
+  "version": "0.1.0",
+  "description": "Metadata-only KeePass Vault MCP approval page and MCP request tool for Magpie.",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib",
+    "page",
+    "README.zh.md"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-page",
+    "magpie-plugin",
+    "keepass",
+    "mcp"
+  ],
+  "magpie": {
+    "name": "KeePass 审批",
+    "page": {
+      "title": "KeePass 审批",
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 18767,
+        "option": "port"
+      }
+    },
+    "options": {
+      "port": 18767,
+      "approvalPortalUrl": "http://127.0.0.1:18766",
+      "ownerTokenFile": "/etc/keepass-vault-mcp/owner-token",
+      "timeoutMs": 5000
+    }
+  }
+}
